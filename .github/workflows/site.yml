@@ -1,0 +1,41 @@
+name: Static site release
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Refresh pages and all site assets
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['*.mjs', 'package*.json', 'tests/**', '.github/workflows/site.yml']
+permissions:
+  contents: read
+concurrency:
+  group: static-site-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.actor == github.repository_owner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - name: Generate, publish and verify the static site
+        env:
+          SITE_SETTINGS: ${{ secrets.SITE_SETTINGS }}
+          PUBLISH_ORIGIN: ${{ secrets.PUBLISH_ORIGIN }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          FULL_CHECK: ${{ inputs.force }}
+          REBUILD: ${{ github.event_name == 'push' }}
+        run: node --no-warnings release.mjs

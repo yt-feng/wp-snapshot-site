@@ -1,0 +1,13 @@
+{
+  "name": "wp-snapshot-site",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Build and publish a static WordPress site with a directory, search index and content-addressed assets.",
+  "engines": {"node": ">=22.13"},
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "build": "node release.mjs --build",
+    "publish-site": "node release.mjs"
+  },
+  "dependencies": {"cheerio":"1.1.2"}
+}
