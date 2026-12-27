@@ -1,5 +1,6 @@
 // Read the public WordPress indexes used by the full-site build.
 import { config,origin } from './settings.mjs'
+import { pool } from './io.mjs'
 const groups=config.groups
 
 function requireData(value, what) {
@@ -56,11 +57,13 @@ async function sitemap(read) {
     return { path, type }
   })
   for (const type of Object.keys(groups)) requireData(files.some(f => f.type === type), type + ' sitemap')
-  const lists = await Promise.all(files.map(async file => {
+  const lists = new Array(files.length)
+  await pool(files.keys(), 2, async i => {
+    const file=files[i]
     const paths = locations(await read(file.path), 'url')
     const group = Object.hasOwn(groups, file.type) ? groups[file.type] : config.fallback
-    return paths.map(url => [requireData(publicPath(url), 'page URL'), group])
-  }))
+    lists[i]=paths.map(url => [requireData(publicPath(url), 'page URL'), group])
+  })
   const pages = new Map(lists.flat())
   requireData(pages.has('/'), 'home page')
   return pages
@@ -157,8 +160,10 @@ export async function syncDirectory(get = fetch) {
     return response
   }
   const read = async path => (await request(path)).text()
-  const [pages, labels, home, teamHTML, news] = await Promise.all([
-    sitemap(read), config.fetchTitles ? titles(request) : new Map(), read('/'),
+  const pages=await sitemap(read)
+  const labels=config.fetchTitles ? await titles(request) : new Map()
+  const [home, teamHTML, news] = await Promise.all([
+    read('/'),
     config.team ? read(config.team) : '', config.articles ? read(config.articles) : ''
   ])
   const services = navigation(home, pages, labels)

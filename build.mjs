@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { config } from './settings.mjs'
 import { writeFile } from 'node:fs/promises'
 import { syncDirectory } from './directory.mjs'
@@ -8,16 +9,12 @@ import { alias, renderPage } from './page.mjs'
 
 const publish = !!process.env.PUBLISH_TOKEN
 export let phase = 'read current release'
-export async function build({fullCheck=false,rebuild=false}={}) {
-  const old = publish ? await remote('manifest') : {}
-  const previous = old.files || {}
-  const known = new Set(Object.values(previous).map(x=>x.hash))
-  const start = Date.now()
+async function readOnce() {
   const seeds = new Map(), revisions = {}
-  phase='load WordPress indexes'
   const directory = await syncDirectory(async (url) => {
     const path = new URL(url).href.slice(origin.length)
     const {body,status,headers} = await source(path)
+    if(status!==200) throw Error("Source HTTP "+status)
     if (path.endsWith('/')) seeds.set(path,body.toString())
     if (path.endsWith('.xml')) revisions[path]=sha(body)
     return new Response(body,{status,headers})
@@ -29,6 +26,27 @@ export async function build({fullCheck=false,rebuild=false}={}) {
   }
   for (const item of [...directory.articles,...directory.partners,...directory.team]) item.image=new URL(item.image).pathname
   const stamp = sha(JSON.stringify([directory,Object.keys(revisions).sort().map(k=>revisions[k])]))
+  return {directory,seeds,stamp}
+}
+
+export async function readIndexes() {
+  // Retry only the read-only phase. A fresh attempt must validate as one snapshot.
+  for(let attempt=0; ;attempt++) {
+    try { return await readOnce() }
+    catch (error) {
+      if (attempt>=2 || /^Source HTTP (401|403|404)$/.test(error.message)) throw error
+      await delay(3000 * 2**attempt)
+    }
+  }
+}
+
+export async function build({fullCheck=false,rebuild=false}={}) {
+  const old = publish ? await remote('manifest') : {}
+  const previous = old.files || {}
+  const known = new Set(Object.values(previous).map(x=>x.hash))
+  const start = Date.now()
+  phase='load WordPress indexes'
+  const {directory,seeds,stamp}=await readIndexes()
   const age=start-Date.parse(old.builtAt || 0)
   const full = !old.builtAt || !old.recheckedAt || rebuild || fullCheck || age > 23*3600000 || stamp!==old.stamp
   let next
@@ -52,7 +70,7 @@ export async function build({fullCheck=false,rebuild=false}={}) {
         let raw=seeds.get(path)
         if (!raw) {
           const response=await source(path)
-          if(response.status!==200) throw Error('Page '+path+' HTTP '+response.status)
+          if(response.status!==200) throw Error('Source HTTP '+response.status)
           raw=response.body.toString()
         }
         const {body,title,links,assets,searchable}=renderPage(raw,path)

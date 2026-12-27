@@ -16,7 +16,13 @@ try {
     await verify(manifest)
     console.log('Published revision and live pages verified')
   } else console.log('Local site generated')
-} catch {
-  console.error('Site task failed during '+(generator?.phase||stage))
+} catch (error) {
+  // Only fixed labels and numeric response codes may appear in CI output.
+  const label = /^(Source|Publication) HTTP [1-5][0-9]{2}$/.test(error.message) ? error.message :
+    error.message==='Network request failed' ? 'connection failure' :
+    error?.message?.startsWith('Missing or invalid ') ? 'invalid source structure' :
+    error instanceof SyntaxError ? 'invalid JSON' :
+    error instanceof TypeError ? 'invalid response type' : 'validation failed'
+  console.error('Site task failed during '+(generator?.phase||stage)+' ('+label+')')
   process.exitCode=1
 }
